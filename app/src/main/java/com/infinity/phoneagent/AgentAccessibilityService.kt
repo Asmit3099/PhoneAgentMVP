@@ -34,6 +34,8 @@ class AgentAccessibilityService : AccessibilityService() {
     private var confirmView: View? = null
     @Volatile private var confirmLatch: CountDownLatch? = null
     @Volatile private var confirmAnswer = false
+    private var mcp: McpServer? = null
+    @Volatile private var remoteUntil = 0L
 
     override fun onServiceConnected() { instance = this }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
@@ -41,6 +43,7 @@ class AgentAccessibilityService : AccessibilityService() {
 
     override fun onDestroy() {
         stopTask()
+        stopMcp()
         instance = null
         super.onDestroy()
     }
@@ -67,7 +70,64 @@ class AgentAccessibilityService : AccessibilityService() {
     fun onTaskFinished() {
         loop = null
         AgentLog.running = false
-        main.post { removeView(stopView); stopView = null; removeView(confirmView); confirmView = null }
+        main.post {
+            if (System.currentTimeMillis() >= remoteUntil) { removeView(stopView); stopView = null }
+            removeView(confirmView); confirmView = null
+        }
+    }
+
+    // ---------------------------------------------------------------- remote (MCP) control
+
+    /** Returns null on success, else an error message. Off until the user flips the switch in the app. */
+    @Synchronized
+    fun startMcp(lan: Boolean, publicBase: String?): String? {
+        if (mcp != null) return null
+        val s = McpServer(this, 8765, lan, publicBase)
+        val err = s.start()
+        if (err == null) mcp = s
+        return err
+    }
+
+    /** Turns remote control off, hides STOP (unless a local task runs) and denies any pending confirmation. */
+    @Synchronized
+    fun stopMcp() {
+        mcp?.stop()
+        mcp = null
+        remoteUntil = 0L
+        confirmAnswer = false
+        confirmLatch?.countDown()
+        if (loop == null) main.post { removeView(stopView); stopView = null }
+    }
+
+    fun mcpStatus(): String? = mcp?.let {
+        "Remote control is ON, listening on ${it.bindDescription}\nPairing code: ${it.auth.pairingCode()}"
+    }
+
+    fun mcpRevokeAll() { mcp?.auth?.revokeAll() ?: AuthStore(this).revokeAll() }
+
+    /** Called on every authenticated MCP request: keeps the STOP button visible while a client is active. */
+    fun noteRemoteActivity() {
+        remoteUntil = System.currentTimeMillis() + 120_000
+        showStopButton()
+        main.postDelayed({
+            if (loop == null && System.currentTimeMillis() >= remoteUntil) { removeView(stopView); stopView = null }
+        }, 121_000)
+    }
+
+    /** Runs one action. Returns null on success or an error message. Call from a background thread. */
+    fun execute(a: Action, screen: Screen): String? = when (a.type) {
+        "click" -> if (a.index != null && clickIndex(screen, a.index)) null else "click failed (bad index?)"
+        "tap" -> if (a.x != null && a.y != null && tap(a.x, a.y)) null else "tap failed"
+        "type" -> typeText(screen, a.index, a.text.orEmpty())
+        "swipe" ->
+            if (a.x != null && a.y != null && a.x2 != null && a.y2 != null && swipe(a.x, a.y, a.x2, a.y2)) null
+            else "swipe failed"
+        "scroll" -> if (scroll(a.direction.orEmpty())) null else "scroll failed (direction must be up/down/left/right)"
+        "back" -> if (back()) null else "back failed"
+        "home" -> if (home()) null else "home failed"
+        "open_app" -> if (a.app != null && openApp(a.app)) null else "app not found"
+        "wait" -> null
+        else -> "unknown action type '${a.type}'"
     }
 
     // ---------------------------------------------------------------- reading the screen
@@ -241,7 +301,7 @@ class AgentAccessibilityService : AccessibilityService() {
                 setBackgroundColor(Color.parseColor("#D32F2F"))
                 textSize = 14f
                 setPadding(32, 8, 32, 8)
-                setOnClickListener { stopTask() }
+                setOnClickListener { stopTask(); stopMcp() }
             }
             (getSystemService(WINDOW_SERVICE) as WindowManager)
                 .addView(b, overlayParams(Gravity.TOP or Gravity.END, 220))

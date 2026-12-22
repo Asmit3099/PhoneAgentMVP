@@ -88,28 +88,12 @@ class AgentLoop(
                 Verdict.Allow -> Unit
             }
 
-            val err = execute(action, screen)
+            val err = svc.execute(action, screen)
             history += "step $step: ${action.describe()} -> ${err ?: "ok"}"
             if (err != null) log("  failed: $err")
             sleep(1300)
         }
         log("Step limit (${cfg.maxSteps}) reached.")
-    }
-
-    /** Returns null on success or an error message. */
-    private fun execute(a: Action, screen: Screen): String? = when (a.type) {
-        "click" -> if (a.index != null && svc.clickIndex(screen, a.index)) null else "click failed (bad index?)"
-        "tap" -> if (a.x != null && a.y != null && svc.tap(a.x, a.y)) null else "tap failed"
-        "type" -> svc.typeText(screen, a.index, a.text.orEmpty())
-        "swipe" ->
-            if (a.x != null && a.y != null && a.x2 != null && a.y2 != null && svc.swipe(a.x, a.y, a.x2, a.y2)) null
-            else "swipe failed"
-        "scroll" -> if (svc.scroll(a.direction.orEmpty())) null else "scroll failed (direction must be up/down/left/right)"
-        "back" -> if (svc.back()) null else "back failed"
-        "home" -> if (svc.home()) null else "home failed"
-        "open_app" -> if (a.app != null && svc.openApp(a.app)) null else "app not found"
-        "wait" -> null
-        else -> "unknown action type '${a.type}'"
     }
 
     // ------------------------------------------------------------------ Claude

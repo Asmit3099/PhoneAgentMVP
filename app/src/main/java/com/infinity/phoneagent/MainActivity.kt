@@ -8,7 +8,11 @@ import android.provider.Settings
 import android.text.InputType
 import android.view.View
 import android.view.ViewGroup
+import android.os.Handler
+import android.os.Looper
 import android.widget.Button
+import android.widget.CheckBox
+import android.widget.Switch
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -24,6 +28,14 @@ class MainActivity : Activity() {
     private lateinit var goalField: EditText
     private lateinit var status: TextView
     private lateinit var logView: TextView
+    private lateinit var mcpSwitch: Switch
+    private lateinit var mcpInfo: TextView
+    private lateinit var lanBox: CheckBox
+    private lateinit var publicUrlField: EditText
+    private val ui = Handler(Looper.getMainLooper())
+    private val tick = object : Runnable {
+        override fun run() { refreshMcp(); ui.postDelayed(this, 2000) }
+    }
 
     private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
 
@@ -68,18 +80,71 @@ class MainActivity : Activity() {
             setOnClickListener { AgentAccessibilityService.instance?.stopTask() }
         })
 
+        col.addView(TextView(this).apply {
+            text = "Remote control (MCP) — lets Claude control this phone from chat, no API key needed. OFF by default."
+            setPadding(0, dp(20), 0, 0)
+        })
+        mcpSwitch = Switch(this).apply {
+            text = "Remote control server"
+            setOnCheckedChangeListener { _, on -> if (on) startMcp() else stopMcp() }
+        }
+        col.addView(mcpSwitch)
+        lanBox = CheckBox(this).apply { text = "Also listen on Wi-Fi (only if the tunnel runs on another device)" }
+        col.addView(lanBox)
+        publicUrlField = field("Public https URL of the tunnel (optional, e.g. https://x.example.com)", prefs.getString("publicUrl", "").orEmpty())
+        col.addView(publicUrlField, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        mcpInfo = TextView(this).apply { setTextIsSelectable(true); setPadding(0, dp(8), 0, dp(8)) }
+        col.addView(mcpInfo)
+        col.addView(Button(this).apply {
+            text = "Revoke all connected apps"
+            setOnClickListener {
+                AgentAccessibilityService.instance?.mcpRevokeAll()
+                Toast.makeText(this@MainActivity, "All remote connections revoked.", Toast.LENGTH_SHORT).show()
+            }
+        })
+
         logView = TextView(this).apply { setTextIsSelectable(true); textSize = 13f; setPadding(0, dp(12), 0, 0) }
         col.addView(logView)
     }
 
+    private fun startMcp() {
+        val svc = AgentAccessibilityService.instance
+        if (svc == null) {
+            Toast.makeText(this, "Turn on the Phone Agent accessibility service first.", Toast.LENGTH_LONG).show()
+            mcpSwitch.isChecked = false
+            return
+        }
+        val url = publicUrlField.text.toString().trim()
+        prefs.edit().putString("publicUrl", url).apply()
+        val err = svc.startMcp(lanBox.isChecked, url.ifEmpty { null })
+        if (err != null) {
+            Toast.makeText(this, err, Toast.LENGTH_LONG).show()
+            mcpSwitch.isChecked = false
+        }
+        refreshMcp()
+    }
+
+    private fun stopMcp() {
+        AgentAccessibilityService.instance?.stopMcp()
+        refreshMcp()
+    }
+
+    private fun refreshMcp() {
+        val st = AgentAccessibilityService.instance?.mcpStatus()
+        mcpInfo.text = st ?: "Remote control is OFF."
+        if (st == null && mcpSwitch.isChecked) mcpSwitch.isChecked = false   // e.g. STOP button pressed
+    }
+
     override fun onResume() {
         super.onResume()
+        ui.post(tick)
         refreshStatus()
         logView.text = AgentLog.text()
         AgentLog.listener = { t -> runOnUiThread { logView.text = t; refreshStatus() } }
     }
 
     override fun onPause() {
+        ui.removeCallbacks(tick)
         AgentLog.listener = null
         super.onPause()
     }
