@@ -50,6 +50,7 @@ class McpServer(
     }
 
     fun stop() {
+        auth.clearPairing()
         try { server?.close() } catch (_: Exception) {}
         server = null
         pool.shutdownNow()

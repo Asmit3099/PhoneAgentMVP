@@ -65,6 +65,9 @@ class AuthStore(ctx: Context) {
         return pairing
     }
 
+    /** Forget the pairing code entirely (server stopped). */
+    @Synchronized fun clearPairing() { pairing = ""; pairingAt = 0L; pairingFails = 0 }
+
     @Synchronized fun rotatePairing() {
         pairing = "%08d".format(rnd.nextInt(100_000_000))
         pairingAt = System.currentTimeMillis()

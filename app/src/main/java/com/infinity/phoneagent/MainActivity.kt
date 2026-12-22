@@ -44,6 +44,9 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // A fresh launch (not a rotation) always starts with remote control off, even if the
+        // accessibility service kept the process and the server alive after the app was swiped away.
+        if (savedInstanceState == null) AgentAccessibilityService.instance?.stopMcp()
 
         val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(16), dp(16), dp(16)) }
         val scroll = ScrollView(this).apply {
@@ -84,10 +87,8 @@ class MainActivity : Activity() {
             text = "Remote control (MCP) — lets Claude control this phone from chat, no API key needed. OFF by default."
             setPadding(0, dp(20), 0, 0)
         })
-        mcpSwitch = Switch(this).apply {
-            text = "Remote control server"
-            setOnCheckedChangeListener { _, on -> if (on) startMcp() else stopMcp() }
-        }
+        mcpSwitch = Switch(this).apply { text = "Remote control server" }
+        mcpSwitch.setOnCheckedChangeListener(mcpListener)
         col.addView(mcpSwitch)
         lanBox = CheckBox(this).apply { text = "Also listen on Wi-Fi (only if the tunnel runs on another device)" }
         col.addView(lanBox)
@@ -107,11 +108,23 @@ class MainActivity : Activity() {
         col.addView(logView)
     }
 
+    private val mcpListener = android.widget.CompoundButton.OnCheckedChangeListener { _, on ->
+        if (on) startMcp() else stopMcp()
+    }
+
+    /** Sets the switch without triggering the listener, so UI changes never start/stop the server. */
+    private fun setSwitch(on: Boolean) {
+        if (mcpSwitch.isChecked == on) return
+        mcpSwitch.setOnCheckedChangeListener(null)
+        mcpSwitch.isChecked = on
+        mcpSwitch.setOnCheckedChangeListener(mcpListener)
+    }
+
     private fun startMcp() {
         val svc = AgentAccessibilityService.instance
         if (svc == null) {
             Toast.makeText(this, "Turn on the Phone Agent accessibility service first.", Toast.LENGTH_LONG).show()
-            mcpSwitch.isChecked = false
+            setSwitch(false)
             return
         }
         val url = publicUrlField.text.toString().trim()
@@ -119,7 +132,7 @@ class MainActivity : Activity() {
         val err = svc.startMcp(lanBox.isChecked, url.ifEmpty { null })
         if (err != null) {
             Toast.makeText(this, err, Toast.LENGTH_LONG).show()
-            mcpSwitch.isChecked = false
+            setSwitch(false)
         }
         refreshMcp()
     }
@@ -130,9 +143,10 @@ class MainActivity : Activity() {
     }
 
     private fun refreshMcp() {
+        // The server is the single source of truth: switch and text both follow it.
         val st = AgentAccessibilityService.instance?.mcpStatus()
         mcpInfo.text = st ?: "Remote control is OFF."
-        if (st == null && mcpSwitch.isChecked) mcpSwitch.isChecked = false   // e.g. STOP button pressed
+        setSwitch(st != null)
     }
 
     override fun onResume() {
@@ -141,6 +155,13 @@ class MainActivity : Activity() {
         refreshStatus()
         logView.text = AgentLog.text()
         AgentLog.listener = { t -> runOnUiThread { logView.text = t; refreshStatus() } }
+    }
+
+    override fun onDestroy() {
+        // Closing the app (Back, or swiping it out of recents) turns remote control off.
+        // Home keeps it running on purpose, so Claude can drive other apps.
+        if (isFinishing) AgentAccessibilityService.instance?.stopMcp()
+        super.onDestroy()
     }
 
     override fun onPause() {
