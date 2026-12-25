@@ -65,7 +65,9 @@ Claude's servers must reach the phone, so a tunnel is needed that gives it a pub
 3. In Claude: Settings > Connectors > Add custom connector, URL `https://<public-host>/mcp`. Complete the sign-in page with the pairing code.
 4. Prefer a tunnel with an extra access layer if available, and leave the switch off when you're not using it.
 
-Status: the MCP server has been compiled only. It has not been tested against a real phone, a tunnel or Claude's connector flow.
+Status: v0.4 was tested on a real phone over Wi-Fi from a laptop for sign-in (pairing code, token) and `initialize` / `tools/list`. Not tested yet (and v0.5 itself is untested on a phone): Claude's own connector flow, tunnels, or the action tools end to end.
+
+v0.5 hardening: public (no-secret) OAuth clients now work (Claude Code); 5 wrong pairing codes lock sign-in for 30 s; idle connections time out after 5 s; Wi-Fi mode turns itself off if the Wi-Fi address changes or is lost, and holds a Wi-Fi lock while on.
 
 ## Built-in agent safety
 

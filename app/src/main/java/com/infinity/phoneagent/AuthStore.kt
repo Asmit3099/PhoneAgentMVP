@@ -59,6 +59,7 @@ class AuthStore(ctx: Context) {
     private var pairing = ""
     private var pairingAt = 0L
     private var pairingFails = 0
+    private var lockedUntil = 0L
 
     @Synchronized fun pairingCode(): String {
         if (pairing.isEmpty() || System.currentTimeMillis() - pairingAt > 15 * 60_000) rotatePairing()
@@ -66,7 +67,7 @@ class AuthStore(ctx: Context) {
     }
 
     /** Forget the pairing code entirely (server stopped). */
-    @Synchronized fun clearPairing() { pairing = ""; pairingAt = 0L; pairingFails = 0 }
+    @Synchronized fun clearPairing() { pairing = ""; pairingAt = 0L; pairingFails = 0; lockedUntil = 0L }
 
     @Synchronized fun rotatePairing() {
         pairing = "%08d".format(rnd.nextInt(100_000_000))
@@ -74,11 +75,17 @@ class AuthStore(ctx: Context) {
         pairingFails = 0
     }
 
-    /** Checks what the user typed on the authorize page. 5 wrong tries burn the code. */
+    @Synchronized fun pairingLocked(): Boolean = System.currentTimeMillis() < lockedUntil
+
+    /**
+     * Checks what the user typed on the authorize page. 5 wrong tries burn the code AND lock all attempts
+     * for 30 s, so a device on the same Wi-Fi can't just keep guessing fresh codes at full speed.
+     */
     @Synchronized fun tryPairing(input: String): Boolean {
+        if (pairingLocked()) return false
         val cur = pairingCode()
         if (constantEquals(input.trim(), cur)) { rotatePairing(); return true }
-        if (++pairingFails >= 5) rotatePairing()
+        if (++pairingFails >= 5) { rotatePairing(); lockedUntil = System.currentTimeMillis() + 30_000 }
         return false
     }
 
@@ -101,7 +108,7 @@ class AuthStore(ctx: Context) {
             val o = arr.getJSONObject(i)
             if (o.getString("id") == id) {
                 val r = o.getJSONArray("r")
-                return Client(id, (0 until r.length()).map { r.getString(it) }, o.optString("s").ifEmpty { null })
+                return Client(id, (0 until r.length()).map { r.getString(it) }, if (o.isNull("s")) null else o.optString("s").ifEmpty { null })
             }
         }
         return null

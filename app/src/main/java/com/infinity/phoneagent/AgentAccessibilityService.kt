@@ -36,6 +36,9 @@ class AgentAccessibilityService : AccessibilityService() {
     @Volatile private var confirmAnswer = false
     private var mcp: McpServer? = null
     @Volatile private var remoteUntil = 0L
+    private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
+    /** Why remote control was turned off by itself (shown in the app), or null. */
+    @Volatile var mcpNote: String? = null
 
     override fun onServiceConnected() { instance = this }
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {}
@@ -82,9 +85,18 @@ class AgentAccessibilityService : AccessibilityService() {
     @Synchronized
     fun startMcp(lan: Boolean, publicBase: String?): String? {
         if (mcp != null) return null
+        mcpNote = null
         val s = McpServer(this, 8765, lan, publicBase)
         val err = s.start()
-        if (err == null) mcp = s
+        if (err == null) {
+            mcp = s
+            if (lan) try {   // keep the Wi-Fi radio awake while the laptop may talk to us
+                val wm = applicationContext.getSystemService(WIFI_SERVICE) as android.net.wifi.WifiManager
+                val mode = if (android.os.Build.VERSION.SDK_INT >= 29) android.net.wifi.WifiManager.WIFI_MODE_FULL_LOW_LATENCY
+                    else @Suppress("DEPRECATION") android.net.wifi.WifiManager.WIFI_MODE_FULL_HIGH_PERF
+                wifiLock = wm.createWifiLock(mode, "phoneagent:mcp").apply { setReferenceCounted(false); acquire() }
+            } catch (_: Exception) {}
+        }
         return err
     }
 
@@ -93,6 +105,8 @@ class AgentAccessibilityService : AccessibilityService() {
     fun stopMcp() {
         mcp?.stop()
         mcp = null
+        try { wifiLock?.takeIf { it.isHeld }?.release() } catch (_: Exception) {}
+        wifiLock = null
         remoteUntil = 0L
         confirmAnswer = false
         confirmLatch?.countDown()
@@ -100,6 +114,11 @@ class AgentAccessibilityService : AccessibilityService() {
     }
 
     fun mcpStatus(): String? = mcp?.let {
+        if (!it.wifiStillThere()) {
+            stopMcp()
+            mcpNote = "Wi-Fi was lost or its address changed, so remote control turned itself OFF. Turn it on again."
+            return null
+        }
         "Remote control is ON, listening on ${it.bindDescription}\n" +
             (it.wifiUrl?.let { u -> "Wi-Fi address (use on laptop): $u\n" } ?: "") +
             "Pairing code: ${it.auth.pairingCode()}"

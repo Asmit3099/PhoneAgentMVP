@@ -150,7 +150,10 @@ class MainActivity : Activity() {
         // The server is the single source of truth: switch and text both follow it.
         val st = AgentAccessibilityService.instance?.mcpStatus()
         val ip = McpServer.wifiAddress()?.hostAddress
-        mcpInfo.text = (st ?: "Remote control is OFF.") +
+        lanBox.isEnabled = st == null          // changing these while running would be misleading
+        publicUrlField.isEnabled = st == null
+        val note = if (st == null) AgentAccessibilityService.instance?.mcpNote?.let { "\n$it" }.orEmpty() else ""
+        mcpInfo.text = (st ?: "Remote control is OFF.") + note +
             "\nPhone Wi-Fi address: " +(ip ?: "not connected to Wi-Fi")
         setSwitch(st != null)
     }
