@@ -72,3 +72,12 @@ v0.5 hardening: public (no-secret) OAuth clients now work (Claude Code); 5 wrong
 ## Built-in agent safety
 
 Same gate as above. Screen text from other apps is sent to the Anthropic API while a built-in task runs.
+
+## Using Claude Code on a laptop over Wi-Fi (v0.6)
+Claude Code refuses to send OAuth credentials to a plain-http, non-localhost token endpoint, so the laptop talks to a local forwarder:
+
+1. Phone: tick "Listen on Wi-Fi", switch on; note the Wi-Fi address and pairing code.
+2. Laptop: `python tools/phone_forwarder.py <phone-ip>` (listens on 127.0.0.1:8765 only, passes requests through unchanged, Ctrl+C to stop).
+3. One time: `claude mcp add --transport http --scope user phone-agent http://localhost:8765/mcp`
+4. In Claude Code run `/mcp`, pick phone-agent, sign in, type the pairing code from the phone.
+The phone builds its OAuth URLs from the request's Host (or X-Forwarded-Host), so they point at `localhost` when it is reached through the forwarder.
