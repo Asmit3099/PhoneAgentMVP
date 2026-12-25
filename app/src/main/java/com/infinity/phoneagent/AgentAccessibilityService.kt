@@ -100,7 +100,9 @@ class AgentAccessibilityService : AccessibilityService() {
     }
 
     fun mcpStatus(): String? = mcp?.let {
-        "Remote control is ON, listening on ${it.bindDescription}\nPairing code: ${it.auth.pairingCode()}"
+        "Remote control is ON, listening on ${it.bindDescription}\n" +
+            (it.wifiUrl?.let { u -> "Wi-Fi address (use on laptop): $u\n" } ?: "") +
+            "Pairing code: ${it.auth.pairingCode()}"
     }
 
     fun mcpRevokeAll() { mcp?.auth?.revokeAll() ?: AuthStore(this).revokeAll() }

@@ -26,7 +26,7 @@ Output: `app/build/outputs/apk/debug/app-debug.apk`. Needs JDK 17 and the Androi
 ## Remote control (MCP)
 
 The **Remote control server** switch in the app is **off by default**. Closing the app (Back, or swiping it out of recents) turns it off, and so does opening the app fresh; Home leaves it running so Claude can drive other apps. The switch and status text always follow the real server state. Turning it on starts an
-HTTP server on port 8765, bound to `127.0.0.1` only (tick "Also listen on Wi-Fi" only if the tunnel runs on another device).
+HTTP server on port 8765, bound to `127.0.0.1` only by default. **v0.4 Wi-Fi mode:** tick "Listen on Wi-Fi" and the server binds to the phone's Wi-Fi IPv4 address only (not mobile data/hotspot); the app shows `http://<phone-ip>:8765/mcp`. Same pairing code, switch and safety gate. Traffic on the LAN is plain http, so use a network you trust.
 
 Tools exposed at `POST /mcp`: `read_screen`, `click`, `tap`, `type_text`, `swipe`, `scroll`, `back`, `home`, `open_app`, `wait`.
 Actions return the new screen, so Claude rarely needs a separate `read_screen`.

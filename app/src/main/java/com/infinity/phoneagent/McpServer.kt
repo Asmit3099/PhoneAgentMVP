@@ -32,14 +32,31 @@ class McpServer(
     private val fixedBase: String? = publicBase?.trim()?.trimEnd('/')
         ?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
 
-    val bindDescription: String get() = (if (lan) "0.0.0.0" else "127.0.0.1") + ":" + port
+    /** The phone's Wi-Fi IPv4 address when Wi-Fi mode is on; the server binds to exactly this, not 0.0.0.0. */
+    private val wifiAddr: InetAddress? = if (lan) wifiAddress() else null
+
+    val bindDescription: String get() = (if (lan) (wifiAddr?.hostAddress ?: "no Wi-Fi") else "127.0.0.1") + ":" + port
+
+    /** URL to give the laptop (null when not in Wi-Fi mode). */
+    val wifiUrl: String? get() = wifiAddr?.let { "http://${it.hostAddress}:$port/mcp" }
+
+    companion object {
+        /** First site-local IPv4 on a wlan* interface (ignores mobile data, hotspot and VPN interfaces). */
+        fun wifiAddress(): InetAddress? = try {
+            java.net.NetworkInterface.getNetworkInterfaces().toList()
+                .filter { it.isUp && !it.isLoopback && it.name.startsWith("wlan") }
+                .flatMap { it.inetAddresses.toList() }
+                .firstOrNull { it is java.net.Inet4Address && it.isSiteLocalAddress }
+        } catch (_: Exception) { null }
+    }
 
     /** Returns null on success or an error message. */
     fun start(): String? {
+        if (lan && wifiAddr == null) return "No Wi-Fi address found. Connect the phone to Wi-Fi first (mobile data and hotspot are not used)."
         return try {
             val ss = ServerSocket()
             ss.reuseAddress = true
-            ss.bind(InetSocketAddress(if (lan) InetAddress.getByName("0.0.0.0") else InetAddress.getLoopbackAddress(), port))
+            ss.bind(InetSocketAddress(if (lan) wifiAddr else InetAddress.getLoopbackAddress(), port))
             server = ss
             auth.rotatePairing()
             Thread({ acceptLoop(ss) }, "mcp-accept").apply { isDaemon = true }.start()

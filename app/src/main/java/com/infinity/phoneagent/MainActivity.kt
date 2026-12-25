@@ -90,7 +90,10 @@ class MainActivity : Activity() {
         mcpSwitch = Switch(this).apply { text = "Remote control server" }
         mcpSwitch.setOnCheckedChangeListener(mcpListener)
         col.addView(mcpSwitch)
-        lanBox = CheckBox(this).apply { text = "Also listen on Wi-Fi (only if the tunnel runs on another device)" }
+        lanBox = CheckBox(this).apply {
+            text = "Listen on Wi-Fi (laptop on same network can connect). Off = this phone only."
+            isChecked = prefs.getBoolean("lan", false)
+        }
         col.addView(lanBox)
         publicUrlField = field("Public https URL of the tunnel (optional, e.g. https://x.example.com)", prefs.getString("publicUrl", "").orEmpty())
         col.addView(publicUrlField, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
@@ -129,6 +132,7 @@ class MainActivity : Activity() {
         }
         val url = publicUrlField.text.toString().trim()
         prefs.edit().putString("publicUrl", url).apply()
+        prefs.edit().putBoolean("lan", lanBox.isChecked).apply()
         val err = svc.startMcp(lanBox.isChecked, url.ifEmpty { null })
         if (err != null) {
             Toast.makeText(this, err, Toast.LENGTH_LONG).show()
@@ -145,7 +149,9 @@ class MainActivity : Activity() {
     private fun refreshMcp() {
         // The server is the single source of truth: switch and text both follow it.
         val st = AgentAccessibilityService.instance?.mcpStatus()
-        mcpInfo.text = st ?: "Remote control is OFF."
+        val ip = McpServer.wifiAddress()?.hostAddress
+        mcpInfo.text = (st ?: "Remote control is OFF.") +
+            "\nPhone Wi-Fi address: " +(ip ?: "not connected to Wi-Fi")
         setSwitch(st != null)
     }
 
